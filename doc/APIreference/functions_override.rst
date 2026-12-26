@@ -267,11 +267,12 @@ This function is triggered automatically if the following sensors are present in
 It is also triggered for :ref:`user sensors<sensor-user>` of :ref:`stage<sensor-user-needstage>` "acc".
 
 ``cfrc_ext`` collects the forces that are not transmitted through the joints: applied Cartesian forces
-(``xfrc_applied``), contacts, connect and weld constraints, and spatial tendons (spring, damper, actuator, constraint
-and armature forces along the tendon path). ``cfrc_int`` is then the wrench transmitted through the joint, and its
-projection on the joint axes is the total joint-space force. Forces of actuators with site, slider-crank and body
-transmissions, gravity compensation, fluid forces, flex forces and custom passive forces are not yet collected and are
-attributed to the joints.
+(``xfrc_applied``), :ref:`gravity compensation<body-gravcomp>`, contacts, connect and weld constraints, and spatial
+tendons (spring, damper, actuator, constraint and armature forces along the tendon path). ``cfrc_int`` is then the
+wrench transmitted through the joint, and its projection on the joint axes is the total joint-space force. Gravity
+compensation of a body with a joint above it that has :ref:`actuatorgravcomp<body-joint-actuatorgravcomp>` is delivered
+by the joints and is not external. Forces of actuators with site, slider-crank and body transmissions, fluid forces,
+flex forces and custom passive forces are not yet collected and are attributed to the joints.
 
 .. _mj_constraintUpdate:
 

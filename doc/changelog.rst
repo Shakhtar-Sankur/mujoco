@@ -20,6 +20,9 @@ Engine
   instead of two (previously, resetting the counter to 0 skipped extrapolation for two sweeps), speeding up benchmarked
   PGS scenes by ~1.8-2.5% in double precision; existing PGS trajectories can change slightly. Also documented PGS
   Nesterov acceleration and cited `Mazhar et al. (2015) <https://doi.org/10.1145/2735627>`__ (APGD) as related work.
+- :ref:`mj_rnePostConstraint` now accounts for :ref:`gravcomp<body-gravcomp>` forces, so :ref:`force<sensor-force>` and
+  :ref:`torque<sensor-torque>` sensors no longer attribute them to the joints, unless they are delivered by the joints
+  (:ref:`actuatorgravcomp<body-joint-actuatorgravcomp>`).
 
 Compiler
 ^^^^^^^^

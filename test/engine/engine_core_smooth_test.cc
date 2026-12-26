@@ -2991,6 +2991,108 @@ TEST_F(CoreSmoothTest, RnePostTendonFixed) {
   TestSensors(kModelFilePath);
 }
 
+// --------------------------- gravity compensation ----------------------------
+
+// branching tree with gravity compensation, %s: attributes of all the joints
+static constexpr char kGravcompXml[] = R"(
+<mujoco>
+  <default>
+    <joint %s/>
+  </default>
+  <worldbody>
+    <body pos="0 0 1">
+      <joint type="hinge" axis="1 2 0"/>
+      <geom type="capsule" size=".05" fromto="0 0 0 .4 .1 0" mass="2"/>
+      <body pos=".4 .1 0" gravcomp="1">
+        <joint type="ball" pos="0 0 .1"/>
+        <geom type="capsule" size=".04" fromto="0 0 0 .1 .1 .3" mass="1"/>
+        <body pos=".1 .1 .3" gravcomp="0.5">
+          <joint type="slide" axis="0 1 1"/>
+          <geom type="box" size=".05 .1 .15" mass="0.7"/>
+        </body>
+        <body pos="-.1 .1 .3" gravcomp="-0.3">
+          <joint type="hinge" axis="0 0 1"/>
+          <geom type="box" size=".1 .05 .02" pos=".1 0 0" mass="0.5"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+)";
+
+// load kGravcompXml with the given joint attributes, set a moving state
+static void LoadGravcomp(const char* joint, MjModelPtr& m, MjDataPtr& d) {
+  char xml[2048], error[1024];
+  std::snprintf(xml, sizeof(xml), kGravcompXml, joint);
+  m = LoadModelFromString(xml, error, sizeof(error));
+  ASSERT_THAT(m.get(), NotNull()) << error;
+  d = MakeData(m);
+  for (int i = 0; i < m->nv; i++) d->qvel[i] = 0.5 * (i + 1);
+  mj_integratePos(m.get(), d->qpos, d->qvel, 0.7);
+  mj_forward(m.get(), d.get());
+  mj_rnePostConstraint(m.get(), d.get());
+}
+
+// passive gravity compensation is an external force: same as xfrc_applied
+TEST_F(CoreSmoothTest, RnePostGravcomp) {
+  MjModelPtr m;
+  MjDataPtr d;
+  LoadGravcomp("", m, d);
+  std::vector<mjtNum> cfrc_ext = AsVector(d->cfrc_ext, 6 * m->nbody);
+  std::vector<mjtNum> cfrc_int = AsVector(d->cfrc_int, 6 * m->nbody);
+  std::vector<mjtNum> qacc = AsVector(d->qacc, m->nv);
+
+  // nothing acts through the joints
+  for (int i = 0; i < m->nv; i++) {
+    int body = m->dof_bodyid[i];
+    EXPECT_NEAR(mju_dot(d->cdof + 6 * i, d->cfrc_int + 6 * body, 6), 0,
+                MjTol(1e-13, 1e-4));
+  }
+
+  // apply the same forces with xfrc_applied
+  for (int i = 1; i < m->nbody; i++) {
+    mju_scl3(d->xfrc_applied + 6 * i, m->opt.gravity,
+             -m->body_mass[i] * m->body_gravcomp[i]);
+    m->body_gravcomp[i] = 0;
+  }
+  mj_forward(m.get(), d.get());
+  mj_rnePostConstraint(m.get(), d.get());
+  EXPECT_THAT(AsVector(d->qacc, m->nv),
+              Pointwise(MjNear(1e-12, 1e-3), qacc));
+  EXPECT_THAT(AsVector(d->cfrc_ext, 6 * m->nbody),
+              Pointwise(MjNear(1e-13, 1e-4), cfrc_ext));
+  EXPECT_THAT(AsVector(d->cfrc_int, 6 * m->nbody),
+              Pointwise(MjNear(1e-13, 1e-4), cfrc_int));
+}
+
+// with actuatorgravcomp the joints deliver the compensation: not external
+TEST_F(CoreSmoothTest, RnePostGravcompActuator) {
+  MjModelPtr m;
+  MjDataPtr d;
+  LoadGravcomp("actuatorgravcomp=\"true\"", m, d);
+  for (int i = 0; i < 6 * m->nbody; i++) EXPECT_EQ(d->cfrc_ext[i], 0);
+  for (int i = 0; i < m->nv; i++) {
+    int body = m->dof_bodyid[i];
+    EXPECT_NEAR(mju_dot(d->cdof + 6 * i, d->cfrc_int + 6 * body, 6),
+                d->qfrc_gravcomp[i], MjTol(1e-13, 1e-4));
+  }
+}
+
+// flags that disable gravity compensation also remove it from cfrc_ext
+TEST_F(CoreSmoothTest, RnePostGravcompDisabled) {
+  MjModelPtr m;
+  MjDataPtr d;
+  LoadGravcomp("", m, d);
+  EXPECT_GT(mju_norm(d->cfrc_ext, 6 * m->nbody), 1);
+  for (int flags : {static_cast<int>(mjDSBL_GRAVITY),
+                    mjDSBL_SPRING | mjDSBL_DAMPER}) {
+    m->opt.disableflags = flags;
+    mj_forward(m.get(), d.get());
+    mj_rnePostConstraint(m.get(), d.get());
+    EXPECT_EQ(mju_norm(d->cfrc_ext, 6 * m->nbody), 0);
+  }
+}
+
 // --------------------------- geom chains -------------------------------------
 
 // two cylinders, the second one on a slider; a single-geom tendon over the

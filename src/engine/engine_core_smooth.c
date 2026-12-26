@@ -3383,6 +3383,37 @@ static void addExternal(const mjModel* m, mjData* d, int body, const mjtNum poin
 }
 
 
+// accumulate gravity compensation into cfrc_ext, unless delivered by the joint actuators
+static void addGravcomp(const mjModel* m, mjData* d) {
+  // same conditions as mj_passive: no gravity or all passive forces disabled
+  if (!m->flg_gravcomp || mjDISABLED(mjDSBL_GRAVITY) ||
+      (mjDISABLED(mjDSBL_SPRING) && mjDISABLED(mjDSBL_DAMPER))) {
+    return;
+  }
+
+  for (int i=1; i < m->nbody; i++) {
+    if (!m->body_gravcomp[i]) {
+      continue;
+    }
+
+    // actuatorgravcomp on a joint above the body: force is transmitted through the joints
+    int actuated = 0;
+    for (int b=i; b && !actuated; b=m->body_parentid[b]) {
+      for (int j=0; j < m->body_jntnum[b]; j++) {
+        actuated |= m->jnt_actgravcomp[m->body_jntadr[b] + j];
+      }
+    }
+
+    // apply at body com
+    if (!actuated) {
+      mjtNum cfrc[6] = {0};
+      mju_scl3(cfrc+3, m->opt.gravity, -(m->body_mass[i]*m->body_gravcomp[i]));
+      addExternal(m, d, i, d->xipos+3*i, cfrc, 1);
+    }
+  }
+}
+
+
 // force along group grp (0..capnum) from reference force base and capstan bend forces cap_f:
 // step forward from segment 0 and backward from the last segment directly into base
 static mjNOINLINE mjtNum capstanGroupForce(mjtNum base, int capnum, const mjtNum* weight,
@@ -3503,6 +3534,9 @@ void mj_rnePostConstraint(const mjModel* m, mjData* d) {
       addExternal(m, d, i, d->xipos+3*i, cfrc, 1);
     }
   }
+
+  // cfrc_ext += gravity compensation
+  addGravcomp(m, d);
 
   // cfrc_ext += contacts
   int ncon = d->ncon;
